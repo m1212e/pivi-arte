@@ -1,0 +1,16 @@
+{
+	"id": "arte",
+	"name": "ARTE",
+	"version": "0.1.0",
+	"description": "Browse and watch ARTE on the TV",
+	"protocol": 2,
+	"features": ["dashboard", "screen", "playback"],
+	"permissions": ["network"],
+	"network": {
+		"domains": ["www.arte.tv", "api.arte.tv", "api-cdn.arte.tv", "*.akamaized.net"]
+	},
+	"entryScreenId": "browse",
+	"icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\"><rect width=\"48\" height=\"48\" rx=\"10\" fill=\"#E0356D\"/><path d=\"M16 32c5-2 7-8 5-16M24 32c5-2 7-8 5-16M32 32c5-2 7-8 5-16\" fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg>",
+	"primaryColor": "#e0356d",
+	"secondaryColor": "#101010"
+}
