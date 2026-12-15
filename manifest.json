@@ -1,11 +1,11 @@
 {
 	"id": "arte",
 	"name": "ARTE",
-	"version": "0.1.0",
-	"description": "Browse and watch ARTE on the TV",
+	"version": "0.2.0",
+	"description": "ARTE on the TV: its categories, series, search and the live channel, in the edition of your language",
 	"protocol": 2,
 	"features": ["dashboard", "screen", "playback"],
-	"permissions": ["network"],
+	"permissions": ["network", "storage"],
 	"network": {
 		"domains": ["www.arte.tv", "api.arte.tv", "api-cdn.arte.tv", "*.akamaized.net"]
 	},
