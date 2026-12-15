@@ -1,6 +1,6 @@
 # ARTE
 
-Browse and watch the ARTE on the TV. An app for [pivi](https://github.com/m1212e/pivi).
+Browse and watch ARTE on the TV: the categories, series, search and the live channel, in the edition of your language. An app for [pivi](https://github.com/m1212e/pivi).
 
 ```sh
 bun install
