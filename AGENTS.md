@@ -61,8 +61,14 @@ protocol. The comments in `node_modules/@pivi/sdk/src/*.ts` are the specificatio
   network). Geoblocked, expired and age-restricted videos are refused with that reason (pivi
   logs it; its player shows a generic error).
 
-Not implemented: writing the watch progress back to ARTE (pivi has no progress report to apps),
-favouriting a single video (cards play directly, there is no detail page), audio track choice (the master's alternate audio renditions are picked by
+- Resume and progress: videos start where they were left (`startPosition`). Signed in, from the
+  account's watch history (`lastvieweds`, `lastviewed.timecode`), and `onPlaybackProgress` writes
+  the position back (`PUT sso/v3/lastvieweds` form `programId`, `timecode` seconds, the call the
+  Kodi add-on arteplussept uses) at most once a minute while playing and on pause, stop and end.
+  Signed out, positions stay in `/storage/progress.json` (`progress.ts`). The write was never
+  verified against a real account.
+
+Not implemented: favouriting a single video (cards play directly, there is no detail page), audio track choice (the master's alternate audio renditions are picked by
 pivi's player), a detail page per video.
 
 ## Commands

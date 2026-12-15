@@ -2,8 +2,8 @@
 // what it watched last, with progress ("Continue watching"), from the same
 // account API arte.tv uses (api.arte.tv/api/sso/v3, as the Kodi add-on
 // arteplussept reads it). Favourites can be added and removed; the watch
-// history is written by ARTE's other players, pivi's player doesn't report
-// where a viewer stopped.
+// history gets the position pivi's player reports (saveTimecode), like
+// ARTE's own players write it.
 import { ApiError, itemOfTeaser, type Item, type RawTeaser } from './api';
 import { authorization, recoverFromRejection } from './auth';
 
@@ -19,8 +19,8 @@ type RawAccountItem = RawTeaser & {
 
 type RawList = { data?: (RawAccountItem | null)[] | null };
 
-/** An item of the account's lists, with how far it was watched (0..1). */
-export type AccountItem = Item & { progress?: number };
+/** An item of the account's lists, with how far it was watched (0..1) and where it stopped (seconds). */
+export type AccountItem = Item & { progress?: number; timecode?: number };
 
 // Progress comes as a fraction; a percentage is read as one too.
 function progressOf(raw: RawAccountItem): number | undefined {
@@ -36,7 +36,12 @@ export function accountItemsOf(raw: RawList | null | undefined): AccountItem[] {
 		const item = itemOfTeaser(entry);
 		if (!item || items.has(item.id)) continue;
 		const progress = progressOf(entry);
-		items.set(item.id, { ...item, ...(progress !== undefined ? { progress } : {}) });
+		const timecode = entry.lastviewed?.timecode;
+		items.set(item.id, {
+			...item,
+			...(progress !== undefined ? { progress } : {}),
+			...(typeof timecode === 'number' && timecode > 0 ? { timecode } : {})
+		});
 	}
 	return [...items.values()];
 }
@@ -76,6 +81,14 @@ export function favorites(edition: string): Promise<AccountItem[]> {
 /** The account's watch history, most recent first. */
 export function lastViewed(edition: string): Promise<AccountItem[]> {
 	return list(`lastvieweds/${edition}`);
+}
+
+/** Where the account stopped watching a program, in its watch history. */
+export async function saveTimecode(programId: string, seconds: number): Promise<void> {
+	await request('lastvieweds', {
+		method: 'PUT',
+		body: new URLSearchParams({ programId, timecode: String(Math.max(0, Math.round(seconds))) })
+	});
 }
 
 export async function addFavorite(edition: string, programId: string): Promise<void> {

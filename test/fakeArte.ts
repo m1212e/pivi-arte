@@ -73,6 +73,10 @@ function account(url: string, init: RequestInit | undefined): Response | undefin
 		return jsonResponse({ data, meta: { page: 1, pages: 1 } });
 	}
 	if (url.startsWith(`${SSO}/lastvieweds/de?`)) return new Response(fixture('lastviewed.json'), { status: 200 });
+	if (url === `${SSO}/lastvieweds` && method === 'PUT') {
+		const ok = /^\d+$/.test(form.get('timecode') ?? '') && !!form.get('programId');
+		return jsonResponse({}, ok ? 200 : 400);
+	}
 	if (url === `${SSO}/favorites` && method === 'PUT') {
 		const id = form.get('programId') ?? '';
 		accountState.favorites = [id, ...accountState.favorites.filter((entry) => entry !== id)];

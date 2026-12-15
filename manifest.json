@@ -1,7 +1,7 @@
 {
 	"id": "arte",
 	"name": "ARTE",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"description": "ARTE on the TV: its categories, series, search, live channel and your ARTE account, in your language",
 	"protocol": 2,
 	"features": ["dashboard", "screen", "playback"],

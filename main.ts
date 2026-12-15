@@ -11,6 +11,7 @@
 import type { HomeCard } from '@pivi/sdk/dashboard';
 import type { UiNode } from '@pivi/sdk/ui';
 import { defineApp } from '@pivi/sdk/app';
+import type { PlaybackProgress } from '@pivi/sdk/protocol';
 import {
 	CATEGORIES,
 	collection,
@@ -37,7 +38,16 @@ import {
 	type Page,
 	type Row
 } from './api';
-import { addFavorite, favorites, lastViewed, removeFavorite, SignedOutError, type AccountItem } from './account';
+import {
+	addFavorite,
+	favorites,
+	lastViewed,
+	removeFavorite,
+	saveTimecode,
+	SignedOutError,
+	type AccountItem
+} from './account';
+import { isWatched, ProgressStore, resumePosition } from './progress';
 import { beginSignIn, cancelSignIn, isSignedIn, loadSession, signOut, type DeviceCodeAuth } from './auth';
 import { durationLabel, messagesFor } from './i18n';
 import { loadRecentSearches, recentSearches, rememberSearch } from './recentSearches';
@@ -922,6 +932,46 @@ function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
 	return Promise.race([promise, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms).unref())]);
 }
 
+// --- watch progress ------------------------------------------------------------
+
+// Signed in, the account's watch history (lastvieweds) keeps where each
+// program stopped, shared with arte.tv and ARTE's apps; `played` covers this
+// run until the history has the write. Signed out, positions stay on the box.
+const played = new ProgressStore();
+const stored = new ProgressStore('progress.json');
+// The history gets a playing position about once a minute, not every report.
+const ACCOUNT_WRITE_INTERVAL_MS = 60_000;
+const lastAccountWrite = new Map<string, number>();
+
+async function startPositionFor(programId: string, durationSeconds: number): Promise<number | undefined> {
+	const local = (await played.get(programId)) ?? (isSignedIn() ? undefined : await stored.get(programId));
+	if (local) return local.watched ? undefined : resumePosition(local.position, local.duration || durationSeconds);
+	if (!isSignedIn()) return undefined;
+	const history = await within(lastViewed(edition).catch(() => [] as AccountItem[]), 8_000, [] as AccountItem[]);
+	const entry = history.find((item) => item.id === programId);
+	return entry?.timecode ? resumePosition(entry.timecode, durationSeconds) : undefined;
+}
+
+async function onPlaybackProgress(report: PlaybackProgress) {
+	if (report.sessionId === LIVE_ID) return;
+	await played.record(report);
+	if (!isSignedIn()) {
+		await stored.record(report);
+		return;
+	}
+	const now = Date.now();
+	if (report.state === 'playing' && now - (lastAccountWrite.get(report.sessionId) ?? 0) < ACCOUNT_WRITE_INTERVAL_MS) return;
+	lastAccountWrite.set(report.sessionId, now);
+	const finished = report.state === 'ended' || isWatched(report.position, report.duration);
+	try {
+		await saveTimecode(report.sessionId, finished ? report.duration : report.position);
+	} catch (err) {
+		log('warn', `saving the position of ${report.sessionId} failed: ${errorText(err)}`);
+		return;
+	}
+	if (report.state === 'stopped' || report.state === 'ended') void loadAccount(true);
+}
+
 const app = defineApp(() => ({
 	async onActivate() {
 		setLocale();
@@ -979,7 +1029,9 @@ const app = defineApp(() => ({
 		);
 		const qualities = details?.heights ?? [];
 		const subtitles = details?.subtitles ?? [];
+		const startPosition = resolved.live ? undefined : await startPositionFor(sessionId, resolved.durationSeconds);
 		return {
+			...(startPosition !== undefined ? { startPosition } : {}),
 			videoUrl: resolved.hlsUrl,
 			vcodec: 'h264',
 			videoContainer: 'hls',
@@ -1000,6 +1052,8 @@ const app = defineApp(() => ({
 				: {})
 		};
 	},
+
+	onPlaybackProgress,
 
 	// Inside a collection the context is its id: the next episode is the one
 	// after this in ARTE's playlist of it, or in the collection's rows as shown.

@@ -196,6 +196,21 @@ describe('the ARTE app', () => {
 		expect(resolved.subtitleTracks?.map((track) => track.language)).toEqual(['de', 'fr']);
 	});
 
+	it('resumes a video where the player left it', async () => {
+		send({
+			method: 'host/playbackProgress',
+			params: { sessionId: '100001-000-A', position: 1200, duration: 3558, state: 'stopped' }
+		});
+		const answer = await request('app/resolveStream', { sessionId: '100001-000-A' });
+		expect(resolvedStreamSchema.parse(answer.result).startPosition).toBe(1200);
+		send({
+			method: 'host/playbackProgress',
+			params: { sessionId: '100001-000-A', position: 3550, duration: 3558, state: 'ended' }
+		});
+		const again = await request('app/resolveStream', { sessionId: '100001-000-A' });
+		expect(resolvedStreamSchema.parse(again.result).startPosition).toBeUndefined();
+	});
+
 	it('resolves the live channel as live', async () => {
 		const answer = await request('app/resolveStream', { sessionId: 'LIVE' });
 		expect(resolvedStreamSchema.parse(answer.result)).toMatchObject({
@@ -256,6 +271,15 @@ describe('the ARTE app', () => {
 			'resume cards'
 		);
 		expect(dashboard.cards.slice(0, 3).map((card) => card.id)).toEqual(['resume:100301-001-A', 'resume:100007-000-A', 'LIVE']);
+	});
+
+	it('resumes from the account history, and writes the position to it', async () => {
+		send({
+			method: 'host/playbackProgress',
+			params: { sessionId: '100001-000-A', position: 600.4, duration: 3558, state: 'paused' }
+		});
+		const answer = await request('app/resolveStream', { sessionId: '100001-000-A' });
+		expect(resolvedStreamSchema.parse(answer.result).startPosition).toBe(600);
 	});
 
 	it('adds a series to My list and takes it off again', async () => {
