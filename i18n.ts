@@ -21,6 +21,22 @@ type Messages = {
 	showAll: string;
 	play: string;
 	collectionEmpty: string;
+	signIn: string;
+	signOut: string;
+	myList: string;
+	continueWatching: string;
+	addToList: string;
+	removeFromList: string;
+	signInTitle: string;
+	signInSteps: (url: string) => string;
+	signInPhone: string;
+	codeExpired: string;
+	signInFailed: string;
+	newCode: string;
+	cancel: string;
+	listEmpty: string;
+	historyEmpty: string;
+	account: string;
 };
 
 const en: Messages = {
@@ -49,7 +65,23 @@ const en: Messages = {
 	back: 'Back',
 	showAll: 'Show all',
 	play: 'Play',
-	collectionEmpty: 'No videos here right now.'
+	collectionEmpty: 'No videos here right now.',
+	signIn: "Sign in",
+	signOut: "Sign out",
+	myList: "My list",
+	continueWatching: "Continue watching",
+	addToList: "Add to My list",
+	removeFromList: "Remove from My list",
+	signInTitle: "Sign in to ARTE",
+	signInSteps: (url) => `On your phone or computer, open ${url} and enter this code:`,
+	signInPhone: "The link was sent to your phone too.",
+	codeExpired: "The code expired.",
+	signInFailed: "Signing in didn't work.",
+	newCode: "Get a new code",
+	cancel: "Cancel",
+	listEmpty: "Nothing in My list yet. Add series from their page.",
+	historyEmpty: "Nothing watched on ARTE yet.",
+	account: "Your ARTE"
 };
 
 const de: Messages = {
@@ -78,7 +110,23 @@ const de: Messages = {
 	back: 'Zurück',
 	showAll: 'Alle anzeigen',
 	play: 'Abspielen',
-	collectionEmpty: 'Hier gibt es gerade keine Videos.'
+	collectionEmpty: 'Hier gibt es gerade keine Videos.',
+	signIn: "Anmelden",
+	signOut: "Abmelden",
+	myList: "Meine Liste",
+	continueWatching: "Weiterschauen",
+	addToList: "Zu Meiner Liste",
+	removeFromList: "Aus Meiner Liste entfernen",
+	signInTitle: "Bei ARTE anmelden",
+	signInSteps: (url) => `Öffne auf dem Handy oder Computer ${url} und gib diesen Code ein:`,
+	signInPhone: "Der Link wurde auch an dein Handy geschickt.",
+	codeExpired: "Der Code ist abgelaufen.",
+	signInFailed: "Die Anmeldung hat nicht geklappt.",
+	newCode: "Neuen Code holen",
+	cancel: "Abbrechen",
+	listEmpty: "Meine Liste ist noch leer. Serien lassen sich auf ihrer Seite hinzufügen.",
+	historyEmpty: "Noch nichts auf ARTE angesehen.",
+	account: "Dein ARTE"
 };
 
 const fr: Messages = {
@@ -107,7 +155,23 @@ const fr: Messages = {
 	back: 'Retour',
 	showAll: 'Tout afficher',
 	play: 'Lire',
-	collectionEmpty: "Aucune vidéo pour l'instant."
+	collectionEmpty: "Aucune vidéo pour l'instant.",
+	signIn: "Se connecter",
+	signOut: "Se déconnecter",
+	myList: "Ma liste",
+	continueWatching: "Reprendre",
+	addToList: "Ajouter à Ma liste",
+	removeFromList: "Retirer de Ma liste",
+	signInTitle: "Se connecter à ARTE",
+	signInSteps: (url) => `Sur votre téléphone ou ordinateur, ouvrez ${url} et saisissez ce code :`,
+	signInPhone: "Le lien a aussi été envoyé sur votre téléphone.",
+	codeExpired: "Le code a expiré.",
+	signInFailed: "La connexion a échoué.",
+	newCode: "Obtenir un nouveau code",
+	cancel: "Annuler",
+	listEmpty: "Ma liste est vide. Ajoutez des séries depuis leur page.",
+	historyEmpty: "Rien de regardé sur ARTE pour l'instant.",
+	account: "Mon ARTE"
 };
 
 const es: Messages = {
@@ -136,7 +200,23 @@ const es: Messages = {
 	back: 'Volver',
 	showAll: 'Ver todo',
 	play: 'Reproducir',
-	collectionEmpty: 'No hay vídeos por ahora.'
+	collectionEmpty: 'No hay vídeos por ahora.',
+	signIn: "Iniciar sesión",
+	signOut: "Cerrar sesión",
+	myList: "Mi lista",
+	continueWatching: "Seguir viendo",
+	addToList: "Añadir a Mi lista",
+	removeFromList: "Quitar de Mi lista",
+	signInTitle: "Iniciar sesión en ARTE",
+	signInSteps: (url) => `En tu móvil u ordenador, abre ${url} e introduce este código:`,
+	signInPhone: "El enlace también se ha enviado a tu móvil.",
+	codeExpired: "El código ha caducado.",
+	signInFailed: "No se ha podido iniciar sesión.",
+	newCode: "Obtener un código nuevo",
+	cancel: "Cancelar",
+	listEmpty: "Mi lista está vacía. Añade series desde su página.",
+	historyEmpty: "Aún no has visto nada en ARTE.",
+	account: "Mi ARTE"
 };
 
 const it: Messages = {
@@ -165,7 +245,23 @@ const it: Messages = {
 	back: 'Indietro',
 	showAll: 'Mostra tutto',
 	play: 'Riproduci',
-	collectionEmpty: 'Nessun video per ora.'
+	collectionEmpty: 'Nessun video per ora.',
+	signIn: "Accedi",
+	signOut: "Esci",
+	myList: "La mia lista",
+	continueWatching: "Continua a guardare",
+	addToList: "Aggiungi alla mia lista",
+	removeFromList: "Rimuovi dalla mia lista",
+	signInTitle: "Accedi ad ARTE",
+	signInSteps: (url) => `Sul telefono o sul computer apri ${url} e inserisci questo codice:`,
+	signInPhone: "Il link è stato inviato anche al tuo telefono.",
+	codeExpired: "Il codice è scaduto.",
+	signInFailed: "Accesso non riuscito.",
+	newCode: "Nuovo codice",
+	cancel: "Annulla",
+	listEmpty: "La tua lista è vuota. Aggiungi le serie dalla loro pagina.",
+	historyEmpty: "Ancora niente visto su ARTE.",
+	account: "Il mio ARTE"
 };
 
 const pl: Messages = {
@@ -194,7 +290,23 @@ const pl: Messages = {
 	back: 'Wstecz',
 	showAll: 'Pokaż wszystko',
 	play: 'Odtwórz',
-	collectionEmpty: 'Na razie brak filmów.'
+	collectionEmpty: 'Na razie brak filmów.',
+	signIn: "Zaloguj się",
+	signOut: "Wyloguj się",
+	myList: "Moja lista",
+	continueWatching: "Oglądaj dalej",
+	addToList: "Dodaj do Mojej listy",
+	removeFromList: "Usuń z Mojej listy",
+	signInTitle: "Zaloguj się do ARTE",
+	signInSteps: (url) => `Na telefonie lub komputerze otwórz ${url} i wpisz ten kod:`,
+	signInPhone: "Link został też wysłany na Twój telefon.",
+	codeExpired: "Kod wygasł.",
+	signInFailed: "Logowanie nie powiodło się.",
+	newCode: "Nowy kod",
+	cancel: "Anuluj",
+	listEmpty: "Twoja lista jest pusta. Dodawaj seriale z ich strony.",
+	historyEmpty: "Nic jeszcze nie obejrzano w ARTE.",
+	account: "Moje ARTE"
 };
 
 const MESSAGES: Record<Edition, Messages> = { en, de, fr, es, it, pl };

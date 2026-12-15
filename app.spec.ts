@@ -45,8 +45,17 @@ function screens() {
 }
 
 /** The next screen published after `count` screens, once `test` holds for it. */
-async function screenAfter(count: number, test: (root: UiNode) => boolean, what: string): Promise<UiNode> {
-	return until(() => screens().slice(count).map((screen) => screen.root as UiNode).find(test), what);
+async function screenAfter(count: number, test: (root: UiNode) => boolean, what: string, ms?: number): Promise<UiNode> {
+	return until(() => screens().slice(count).map((screen) => screen.root as UiNode).find(test), what, ms);
+}
+
+// The fake ARTE runs in the app's process; its favourites are read back through the app's own list.
+function accountFavorites(): string[] {
+	return screens()
+		.slice(-1)
+		.flatMap((screen) => nodes(screen.root as UiNode))
+		.filter((node) => node.type === 'button' && typeof node.onSelect === 'string' && node.onSelect.startsWith('unfavorite:'))
+		.map((node) => (node as { onSelect: string }).onSelect.slice('unfavorite:'.length));
 }
 
 function event(eventId: string, value?: unknown) {
@@ -200,6 +209,81 @@ describe('the ARTE app', () => {
 	it('refuses what it cannot play', async () => {
 		expect((await request('app/resolveStream', { sessionId: '100009-000-A' })).error?.message).toContain('geoblocked');
 		expect((await request('app/resolveStream', { sessionId: 'file:///etc/passwd' })).error?.message).toContain('Unknown session');
+	});
+
+	it('offers a sign-in, signed out', async () => {
+		const screen = screens().at(-1)?.root as UiNode;
+		expect(has(screen, (node) => node.type === 'button' && node.onSelect === 'signIn' && node.label === 'Anmelden')).toBe(true);
+		expect(has(screen, (node) => node.type === 'button' && node.onSelect === 'nav:favorites')).toBe(false);
+	});
+
+	it('signs in with a code on the TV and the link on the phone', async () => {
+		let count = screens().length;
+		event('signIn');
+		const code = await screenAfter(count, (root) => has(root, (node) => node.type === 'text' && node.value === 'ABCD-EFGH'), 'the code');
+		expect(has(code, (node) => node.type === 'text' && node.value.includes('https://id.arte.tv/device'))).toBe(true);
+		const phone = await until(() => received.find((message) => message.method === 'app/openOnPhone'), 'the phone link');
+		expect(phone.params).toEqual({ url: 'https://id.arte.tv/device?user_code=ABCD-EFGH' });
+		count = screens().length;
+		const home = await screenAfter(
+			count,
+			(root) => has(root, (node) => node.type === 'shelf' && node.title === 'Weiterschauen'),
+			'the signed-in home',
+			10_000
+		);
+		const shelves = nodes(home).filter((node): node is Extract<UiNode, { type: 'shelf' }> => node.type === 'shelf');
+		// Finished videos are left out of "Continue watching", progress shows on the cards.
+		const resume = shelves.find((node) => node.title === 'Weiterschauen');
+		expect(cards(resume as UiNode).map((card) => [card.title, card.progress])).toEqual([
+			['Twin Peaks (1/2)', 0.4],
+			['Prozent', 0.25]
+		]);
+		expect(cards(shelves.find((node) => node.title === 'Meine Liste') as UiNode).map((card) => card.title)).toEqual([
+			'Twin Peaks',
+			'Kurzfilm'
+		]);
+		expect(has(home, (node) => node.type === 'button' && node.onSelect === 'nav:favorites')).toBe(true);
+		expect(has(home, (node) => node.type === 'button' && node.onSelect === 'signOut')).toBe(true);
+	}, 15_000);
+
+	it('puts where the viewer left off on the dashboard', async () => {
+		const dashboard = await until(
+			() =>
+				received
+					.filter((message) => message.method === 'app/publishDashboard')
+					.map((message) => dashboardContributionSchema.parse(message.params))
+					.find((contribution) => contribution.cards[0]?.kind === 'resume'),
+			'resume cards'
+		);
+		expect(dashboard.cards.slice(0, 3).map((card) => card.id)).toEqual(['resume:100301-001-A', 'resume:100007-000-A', 'LIVE']);
+	});
+
+	it('adds a series to My list and takes it off again', async () => {
+		let count = screens().length;
+		event('open:RC-020003');
+		const magazine = await screenAfter(count, (root) => has(root, (node) => node.type === 'button' && node.onSelect === 'favorite:RC-020003'), 'the add button');
+		expect(has(magazine, (node) => node.type === 'button' && node.label === 'Zu Meiner Liste')).toBe(true);
+		count = screens().length;
+		event('favorite:RC-020003');
+		await screenAfter(count, (root) => has(root, (node) => node.type === 'button' && node.onSelect === 'unfavorite:RC-020003'), 'the remove button');
+		await until(() => (accountFavorites().includes('RC-020003') ? true : undefined), 'ARTE to have it');
+		count = screens().length;
+		event('unfavorite:RC-020003');
+		await screenAfter(count, (root) => has(root, (node) => node.type === 'button' && node.onSelect === 'favorite:RC-020003'), 'the add button again');
+	});
+
+	it('lists My list in its own view', async () => {
+		const count = screens().length;
+		event('nav:favorites');
+		const list = await screenAfter(count, (root) => has(root, (node) => node.type === 'container' && node.title === 'Meine Liste'), 'My list');
+		expect(cards(list)[0]).toMatchObject({ title: 'Twin Peaks', onSelect: 'open:RC-020001' });
+	});
+
+	it('signs out', async () => {
+		const count = screens().length;
+		event('signOut');
+		const home = await screenAfter(count, (root) => has(root, (node) => node.type === 'button' && node.onSelect === 'signIn'), 'signed out');
+		expect(has(home, (node) => node.type === 'shelf' && node.title === 'Meine Liste')).toBe(false);
 	});
 
 	it('switches the edition with the language', async () => {

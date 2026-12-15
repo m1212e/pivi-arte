@@ -37,6 +37,8 @@ import {
 	type Page,
 	type Row
 } from './api';
+import { addFavorite, favorites, lastViewed, removeFavorite, SignedOutError, type AccountItem } from './account';
+import { beginSignIn, cancelSignIn, isSignedIn, loadSession, signOut, type DeviceCodeAuth } from './auth';
 import { durationLabel, messagesFor } from './i18n';
 import { loadRecentSearches, recentSearches, rememberSearch } from './recentSearches';
 
@@ -71,7 +73,12 @@ type View =
 	| { kind: 'search' }
 	| { kind: 'collection'; id: string }
 	// All of one row, from a page or a collection.
-	| { kind: 'row'; key: string; title: string; context?: string };
+	| { kind: 'row'; key: string; title: string; context?: string }
+	// The account's lists, and the sign-in code.
+	| { kind: 'account'; list: AccountList }
+	| { kind: 'signIn' };
+
+type AccountList = 'favorites' | 'history';
 
 /** A row shown whole: what was loaded so far and where the rest is. */
 type Grid = { items: Item[]; next?: string; loading: boolean; failures: number };
@@ -93,6 +100,12 @@ const loading = new Set<string>();
 
 let live: { title: string; description?: string; image?: string; at: number } | undefined;
 
+// The signed-in account's lists, loaded when it signs in and on refresh.
+const account: { favorites?: AccountItem[]; history?: AccountItem[] } = {};
+let signIn: DeviceCodeAuth | undefined;
+// A watched item counts as finished from here on and leaves "Continue watching".
+const FINISHED = 0.95;
+
 type SearchState = { query: string; items?: Item[]; next?: string; loadingMore: boolean; failures: number };
 let searchState: SearchState | undefined;
 
@@ -106,7 +119,7 @@ function videoAction(item: Item, context?: string) {
 	return { type: 'session' as const, sessionId: item.id, ...(context ? { context } : {}) };
 }
 
-function itemCard(item: Item, context?: string): UiNode {
+function itemCard(item: Item & { progress?: number }, context?: string): UiNode {
 	const meta = item.subtitle ?? item.description ?? 'ARTE';
 	const badge = item.kind === 'video' ? (item.badge ?? durationLabel(item.duration)) : item.badge;
 	return {
@@ -115,6 +128,7 @@ function itemCard(item: Item, context?: string): UiNode {
 		meta,
 		image: item.image ?? '',
 		...(badge ? { badge } : {}),
+		...(item.kind === 'video' && item.progress ? { progress: item.progress } : {}),
 		...(item.kind === 'collection'
 			? { stacked: true, onSelect: `open:${item.id}` }
 			: { action: videoAction(item, context) })
@@ -228,6 +242,7 @@ function pageView(code: PageCode): UiNode {
 		direction: 'column',
 		children: [
 			...(hero ? [hero] : []),
+			...(code === 'HOME' ? accountShelves() : []),
 			...content.rows.map((row, index) =>
 				shelf({ ...row, title: row.title || (code === 'HOME' ? 'ARTE' : t.categories[code]) }, `${code}|${index}`)
 			)
@@ -240,20 +255,16 @@ function collectionView(id: string): UiNode {
 	const body = (): UiNode[] => {
 		if (!content) return [pending(`collection:${id}`, `open:${id}`)];
 		const first = content.rows.flatMap((row) => row.items).find((item) => item.kind === 'video');
+		const buttons: UiNode[] = [
+			...(first
+				? [{ type: 'button', label: t.play, icon: 'play', variant: 'solid', size: 'lg', action: videoAction(first, id) } as UiNode]
+				: []),
+			...favoriteButton(id)
+		];
 		const header: UiNode[] = [
 			...(content.title ? [{ type: 'text', value: content.title, variant: 'display' } as UiNode] : []),
 			...(content.description ? [{ type: 'text', value: content.description, variant: 'body', lines: 4 } as UiNode] : []),
-			...(first
-				? [
-						{
-							type: 'container',
-							direction: 'row',
-							children: [
-								{ type: 'button', label: t.play, icon: 'play', variant: 'solid', size: 'lg', action: videoAction(first, id) }
-							]
-						} as UiNode
-					]
-				: [])
+			...(buttons.length ? [{ type: 'container', direction: 'row', children: buttons } as UiNode] : [])
 		];
 		if (content.rows.length === 0) return [...header, statusMessage(t.collectionEmpty)];
 		// One season reads best as a grid; several as a shelf each.
@@ -272,6 +283,10 @@ function collectionView(id: string): UiNode {
 
 function rowSource(key: string): Row | undefined {
 	const [scope, index] = key.split('|');
+	if (scope === 'account') {
+		const items = index === 'favorites' ? account.favorites : unfinished(account.history);
+		return items ? { id: index, title: index === 'favorites' ? t.myList : t.continueWatching, items } : undefined;
+	}
 	const content = isCollectionId(scope) ? collections.get(scope) : pages.get(scope as PageCode);
 	return content?.rows[Number(index)];
 }
@@ -289,6 +304,77 @@ function rowView(view: Extract<View, { kind: 'row' }>): UiNode {
 			items.length
 				? grid(items.map((item) => itemCard(item, view.context)), next ? `more:${view.key}` : undefined, view.title)
 				: statusMessage(t.empty)
+		]
+	};
+}
+
+// --- account -----------------------------------------------------------------
+
+function unfinished(items: AccountItem[] | undefined): AccountItem[] {
+	return (items ?? []).filter((item) => item.kind === 'video' && (item.progress ?? 0) < FINISHED);
+}
+
+function isFavorite(id: string): boolean {
+	return !!account.favorites?.some((item) => item.id === id);
+}
+
+function favoriteButton(id: string): UiNode[] {
+	if (!isSignedIn() || !account.favorites) return [];
+	const saved = isFavorite(id);
+	return [
+		{
+			type: 'button',
+			label: saved ? t.removeFromList : t.addToList,
+			icon: saved ? 'check' : 'plus',
+			variant: 'soft',
+			size: 'lg',
+			onSelect: `${saved ? 'unfavorite' : 'favorite'}:${id}`
+		}
+	];
+}
+
+// On the home page, signed in: where the viewer left off, then their list.
+function accountShelves(): UiNode[] {
+	if (!isSignedIn()) return [];
+	const shelves: UiNode[] = [];
+	const resume = unfinished(account.history);
+	if (resume.length) {
+		shelves.push(shelf({ id: 'history', title: t.continueWatching, items: resume }, 'account|history'));
+	}
+	if (account.favorites?.length) {
+		shelves.push(shelf({ id: 'favorites', title: t.myList, items: account.favorites }, 'account|favorites'));
+	}
+	return shelves;
+}
+
+function accountView(list: AccountList): UiNode {
+	const items = list === 'favorites' ? account.favorites : unfinished(account.history);
+	const title = list === 'favorites' ? t.myList : t.continueWatching;
+	if (!items) return pending(`account:${list}`, `nav:${list}`);
+	if (items.length === 0) return statusMessage(list === 'favorites' ? t.listEmpty : t.historyEmpty);
+	return grid(items.map((item) => itemCard(item)), undefined, title);
+}
+
+function signInView(): UiNode {
+	if (!signIn) return { type: 'spinner' };
+	if (signIn.status !== 'pending') {
+		return statusMessage(signIn.status === 'expired' ? t.codeExpired : t.signInFailed, 'signIn');
+	}
+	return {
+		type: 'container',
+		direction: 'column',
+		center: true,
+		children: [
+			{ type: 'icon', path: 'log-in', size: 'large' },
+			{ type: 'text', value: t.signInTitle, variant: 'headline' },
+			{ type: 'text', value: t.signInSteps(signIn.verificationUrl), variant: 'body' },
+			{ type: 'text', value: signIn.userCode, variant: 'display' },
+			{ type: 'text', value: t.signInPhone, variant: 'subtitle' },
+			{
+				type: 'container',
+				direction: 'row',
+				children: [{ type: 'button', label: t.cancel, variant: 'soft', size: 'lg', onSelect: 'cancelSignIn' }]
+			}
 		]
 	};
 }
@@ -326,6 +412,10 @@ function mainView(): UiNode {
 			return collectionView(view.id);
 		case 'row':
 			return rowView(view);
+		case 'account':
+			return accountView(view.list);
+		case 'signIn':
+			return signInView();
 	}
 }
 
@@ -348,7 +438,8 @@ const CATEGORY_ICONS: Record<Category, string> = {
 function sectionOf(): string {
 	const root = stack[0];
 	if (!root) return 'HOME';
-	return root.kind === 'page' ? root.code : root.kind;
+	if (root.kind === 'page') return root.code;
+	return root.kind === 'account' ? root.list : root.kind;
 }
 
 function sidebar(): UiNode {
@@ -369,9 +460,22 @@ function sidebar(): UiNode {
 			},
 			navButton(t.home, 'home', 'nav:HOME', section === 'HOME'),
 			{ type: 'button', label: t.live, variant: 'nav', icon: 'radio', action: { type: 'session', sessionId: LIVE_ID } },
-			...CATEGORIES.map((code) => navButton(t.categories[code], CATEGORY_ICONS[code], `nav:${code}`, section === code))
+			...CATEGORIES.map((code) => navButton(t.categories[code], CATEGORY_ICONS[code], `nav:${code}`, section === code)),
+			...accountEntries(section)
 		]
 	};
+}
+
+function accountEntries(section: string): UiNode[] {
+	if (!isSignedIn()) {
+		return [navButton(t.signIn, 'log-in', 'signIn', section === 'signIn')];
+	}
+	return [
+		{ type: 'text', value: t.account, variant: 'title' },
+		navButton(t.continueWatching, 'history', 'nav:history', section === 'history'),
+		navButton(t.myList, 'heart', 'nav:favorites', section === 'favorites'),
+		navButton(t.signOut, 'log-out', 'signOut', false)
+	];
 }
 
 function publishScreen() {
@@ -401,6 +505,18 @@ function itemToHomeCard(item: Item): HomeCard {
 function publishDashboard() {
 	if (!activated) return;
 	const cards: HomeCard[] = [];
+	// Where the viewer left off on ARTE comes first, as a resume card.
+	for (const item of unfinished(account.history).slice(0, 5)) {
+		cards.push({
+			kind: 'resume',
+			id: `resume:${item.id}`,
+			title: item.title,
+			subtitle: item.subtitle ?? 'ARTE',
+			image: item.image ?? '',
+			progress: item.progress ?? 0,
+			action: videoAction(item)
+		});
+	}
 	if (live) {
 		cards.push({
 			kind: 'suggestion',
@@ -411,7 +527,7 @@ function publishDashboard() {
 			action: { type: 'session', sessionId: LIVE_ID }
 		});
 	}
-	const seen = new Set<string>();
+	const seen = new Set<string>(unfinished(account.history).map((item) => item.id));
 	for (const row of pages.get('HOME')?.rows ?? []) {
 		for (const item of row.items) {
 			// A collection opens inside the app's screen, a home card can only play.
@@ -492,6 +608,97 @@ function loadCollection(id: string) {
 		const content = await collection(edition, id);
 		if (!stale()) collections.set(id, content);
 	});
+}
+
+let accountAt = 0;
+const ACCOUNT_STALE_MS = 60_000;
+
+async function loadAccount(force = false) {
+	if (!isSignedIn()) return;
+	if (!force && Date.now() - accountAt < ACCOUNT_STALE_MS && account.favorites && account.history) return;
+	await load('account', async (stale) => {
+		accountAt = Date.now();
+		const [saved, history] = await Promise.allSettled([favorites(edition), lastViewed(edition)]);
+		if (stale()) return;
+		for (const result of [saved, history]) {
+			if (result.status === 'rejected') {
+				log('error', `account list failed: ${errorText(result.reason)}`);
+				if (result.reason instanceof SignedOutError) return onSignedOut();
+			}
+		}
+		if (saved.status === 'fulfilled') account.favorites = saved.value;
+		else failed.add('account:favorites');
+		if (history.status === 'fulfilled') account.history = history.value;
+		else failed.add('account:history');
+		publishDashboard();
+	});
+}
+
+// ARTE ended the session (or it was signed out): the account's parts go.
+function onSignedOut() {
+	account.favorites = undefined;
+	account.history = undefined;
+	failed.delete('account:favorites');
+	failed.delete('account:history');
+	if (stack.some((view) => view.kind === 'account')) stack = [{ kind: 'page', code: 'HOME' }];
+	publishScreen();
+	publishDashboard();
+}
+
+function startSignIn() {
+	stack = [{ kind: 'signIn' }];
+	signIn = undefined;
+	publishScreen();
+	beginSignIn((auth) => {
+		const first = !signIn || signIn.userCode !== auth.userCode;
+		signIn = auth;
+		// The phone gets the link with the code filled in, once per code.
+		if (first && auth.status === 'pending') app.openOnPhone(auth.phoneUrl);
+		publishScreen();
+	})
+		.then(async () => {
+			signIn = undefined;
+			stack = [{ kind: 'page', code: 'HOME' }];
+			publishScreen();
+			await loadAccount(true);
+		})
+		.catch((err: unknown) => {
+			log('warn', `sign-in ended: ${errorText(err)}`);
+			// A code that failed or expired stays on screen with a retry.
+			if (!signIn || signIn.status === 'pending') {
+				signIn = signIn ? { ...signIn, status: 'error' } : { verificationUrl: '', phoneUrl: '', userCode: '', status: 'error' };
+			}
+			publishScreen();
+		});
+}
+
+async function toggleFavorite(id: string, save: boolean) {
+	if (!isSignedIn() || !account.favorites) return;
+	const before = account.favorites;
+	// Shown at once, put right if ARTE refuses.
+	const own = collections.get(id);
+	account.favorites = save
+		? [
+				{ id, kind: isCollectionId(id) ? 'collection' : 'video', title: own?.title ?? id, ...(firstImage(own) ? { image: firstImage(own) } : {}) },
+				...before.filter((entry) => entry.id !== id)
+			]
+		: before.filter((entry) => entry.id !== id);
+	publishScreen();
+	try {
+		if (save) await addFavorite(edition, id);
+		else await removeFavorite(id);
+		// ARTE's own teaser for it replaces the placeholder.
+		void loadAccount(true);
+	} catch (err) {
+		log('error', `${save ? 'adding' : 'removing'} ${id} failed: ${errorText(err)}`);
+		account.favorites = before;
+		if (err instanceof SignedOutError) return onSignedOut();
+		publishScreen();
+	}
+}
+
+function firstImage(content: Page | undefined): string | undefined {
+	return content?.rows.flatMap((row) => row.items).find((item) => item.image)?.image;
 }
 
 // One more page of a row shown whole, or of the search.
@@ -612,6 +819,13 @@ function onRecent(index: string) {
 }
 
 function onNav(code: string) {
+	if (code === 'favorites' || code === 'history') {
+		if (!isSignedIn()) return;
+		stack = [{ kind: 'account', list: code }];
+		publishScreen();
+		void loadAccount(failed.has(`account:${code}`));
+		return;
+	}
 	if (code !== 'HOME' && !(CATEGORIES as readonly string[]).includes(code)) return;
 	const pageCode = code as PageCode;
 	clearTimeout(typingTimer);
@@ -620,7 +834,10 @@ function onNav(code: string) {
 	// A page opened again after a while is reloaded, so it doesn't go stale;
 	// what was loaded stays on screen meanwhile.
 	void loadPage(pageCode, pages.get(pageCode)?.rows.length === 0);
-	if (pageCode === 'HOME') void loadLive();
+	if (pageCode === 'HOME') {
+		void loadLive();
+		void loadAccount();
+	}
 }
 
 function onOpen(id: string) {
@@ -653,7 +870,9 @@ const PATTERN_EVENTS: [RegExp, (arg: string) => void][] = [
 	[/^open:(.+)$/, onOpen],
 	[/^row:(.+)$/, onRow],
 	[/^more:(.+)$/, (key) => void loadMore(key)],
-	[/^recent:(\d+)$/, onRecent]
+	[/^recent:(\d+)$/, onRecent],
+	[/^favorite:(.+)$/, (id) => void toggleFavorite(id, true)],
+	[/^unfavorite:(.+)$/, (id) => void toggleFavorite(id, false)]
 ];
 
 function routeUiEvent(eventId: string, value: unknown) {
@@ -661,6 +880,14 @@ function routeUiEvent(eventId: string, value: unknown) {
 	if (eventId === 'search') return onSearch(value);
 	if (eventId === 'retrySearch') return searchState && void runSearch(searchState.query, false);
 	if (eventId === 'back') return onBack();
+	if (eventId === 'signIn') return startSignIn();
+	if (eventId === 'cancelSignIn') {
+		cancelSignIn();
+		signIn = undefined;
+		stack = [{ kind: 'page', code: 'HOME' }];
+		return publishScreen();
+	}
+	if (eventId === 'signOut') return void signOut().then(onSignedOut);
 	for (const [pattern, handler] of PATTERN_EVENTS) {
 		const match = pattern.exec(eventId);
 		if (match) return handler(match[1]);
@@ -684,6 +911,8 @@ function resetCatalogue() {
 	failed.clear();
 	loading.clear();
 	live = undefined;
+	account.favorites = undefined;
+	account.history = undefined;
 	searchState = undefined;
 	stack = [{ kind: 'page', code: 'HOME' }];
 }
@@ -696,10 +925,10 @@ function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
 const app = defineApp(() => ({
 	async onActivate() {
 		setLocale();
-		await loadRecentSearches();
+		await Promise.all([loadRecentSearches(), loadSession()]);
 		activated = true;
 		publishScreen();
-		await Promise.all([loadPage('HOME', true), loadLive(true)]);
+		await Promise.all([loadPage('HOME', true), loadLive(true), loadAccount(true)]);
 	},
 
 	// The language decides which edition of ARTE is browsed, so everything is
@@ -713,6 +942,7 @@ const app = defineApp(() => ({
 			publishScreen();
 			void loadPage('HOME', true);
 			void loadLive(true);
+			void loadAccount(true);
 		} else {
 			publishScreen();
 			publishDashboard();
@@ -725,6 +955,7 @@ const app = defineApp(() => ({
 		if (!activated) return;
 		void loadPage('HOME');
 		void loadLive();
+		void loadAccount();
 	},
 
 	onUiEvent(event) {

@@ -329,3 +329,24 @@ describe('against the fake ARTE', () => {
 		]);
 	});
 });
+
+describe('account lists', () => {
+	it('read teasers with their progress, as a fraction', async () => {
+		const { accountItemsOf } = await import('./account');
+		const items = accountItemsOf({
+			data: [
+				{ programId: '100001-000-A', title: 'A', lastviewed: { progress: 0.5 } },
+				{ programId: '100002-000-A', title: 'B', lastviewed: { progress: 40 } },
+				{ programId: '100003-000-A', title: 'C' },
+				{ programId: 'RC-020001', title: 'S', kind: { code: 'TV_SERIES' } },
+				null
+			]
+		});
+		expect(items.map((item) => [item.id, item.progress])).toEqual([
+			['100001-000-A', 0.5],
+			['100002-000-A', 0.4],
+			['100003-000-A', undefined],
+			['RC-020001', undefined]
+		]);
+	});
+});

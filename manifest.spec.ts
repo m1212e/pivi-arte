@@ -18,6 +18,6 @@ describe('the ARTE app manifest', () => {
 	});
 
 	it('lists every host the app contacts', () => {
-		expect(manifest.network?.domains).toEqual(['www.arte.tv', 'api.arte.tv', 'api-cdn.arte.tv', '*.akamaized.net']);
+		expect(manifest.network?.domains).toEqual(['www.arte.tv', 'api.arte.tv', 'api-cdn.arte.tv', 'id.arte.tv', '*.akamaized.net']);
 	});
 });

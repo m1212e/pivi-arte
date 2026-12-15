@@ -107,7 +107,7 @@ export function cleanText(text: string | null | undefined): string {
 
 // --- catalogue (EMAC) -------------------------------------------------------
 
-type RawTeaser = {
+export type RawTeaser = {
 	programId?: string | null;
 	kind?: { code?: string | null; isCollection?: boolean | null; label?: string | null } | null;
 	title?: string | null;

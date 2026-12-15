@@ -14,7 +14,8 @@ protocol. The comments in `node_modules/@pivi/sdk/src/*.ts` are the specificatio
   (`network.domains`). Every host the app contacts must be listed, or it fails silently in pivi.
   `api.arte.tv` serves the catalogue (EMAC) and the player configuration, `www.arte.tv` the HTML
   pages read when EMAC fails, images come from `api-cdn.arte.tv` and the streams and subtitles
-  from `*.akamaized.net`. `storage` keeps the recent searches.
+  from `*.akamaized.net`, `id.arte.tv` signs in. `storage` keeps the recent searches and the
+  account's tokens.
 - `main.ts`: connects the app to pivi with `defineApp`: one screen (`browse`) with a sidebar
   (search, home, live, the categories) and a navigation stack for the content (a page, a whole
   row, a collection, search). A video card's sessionId is the ARTE program id, `LIVE` the live
@@ -27,6 +28,11 @@ protocol. The comments in `node_modules/@pivi/sdk/src/*.ts` are the specificatio
   against fixtures.
 - `i18n.ts`: the app's own words in the six edition languages, and the duration badge.
 - `recentSearches.ts`: the last searches, per profile in the storage volume.
+- `auth.ts`: the optional ARTE account sign-in, the device code flow of ARTE's smart TV apps
+  (public client `smart-tv` at `id.arte.tv`), with tokens in the storage volume and a
+  single-flight refresh.
+- `account.ts`: the account API (`api.arte.tv/api/sso/v3`, sent with `client: web`): My list
+  (favourites, add and remove) and the watch history with progress.
 - `test/`: `fakeArte.ts` answers the app's requests from `test/fixtures` (shapes as ARTE sends
   them), `app.spec.ts` runs the whole app against it over the protocol and checks every message
   with the host's schemas.
@@ -44,13 +50,19 @@ protocol. The comments in `node_modules/@pivi/sdk/src/*.ts` are the specificatio
 - Playback: the version voiced in the edition's language (yt-dlp's scoring), the quality picker
   from the master's heights, and the master's subtitles (one track per language, full subtitles
   before forced or automatic ones). The live channel plays as live, in the edition's language.
-- Dashboard: the live channel, then the home page's videos.
+- ARTE account (optional): "Sign in" in the sidebar shows a code and sends the link to the
+  paired phone. Signed in, home starts with "Continue watching" (the account's unfinished
+  videos, with progress) and "My list", both also in the sidebar, and a series or magazine page
+  has an "Add to My list" toggle. pivi's player doesn't report where a viewer stopped, so the
+  history only grows from ARTE's other players.
+- Dashboard: resume cards for the account's unfinished videos, the live channel, then the home
+  page's videos.
 - Errors: every load has a retry; the home page retries by itself (the TV may boot before its
   network). Geoblocked, expired and age-restricted videos are refused with that reason (pivi
   logs it; its player shows a generic error).
 
-Not implemented: an ARTE account (favourites, "continue watching"; ARTE has a device sign-in for
-TVs at id.arte.tv), audio track choice (the master's alternate audio renditions are picked by
+Not implemented: writing the watch progress back to ARTE (pivi has no progress report to apps),
+favouriting a single video (cards play directly, there is no detail page), audio track choice (the master's alternate audio renditions are picked by
 pivi's player), a detail page per video.
 
 ## Commands
